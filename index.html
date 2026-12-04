@@ -81,7 +81,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b8';
+    window.__build = '2025-12-b9';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -460,6 +460,11 @@
           <span id="g-progress" class="text-sm font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-xl">Từ 1 / 1</span>
         </div>
 
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <span class="text-xs font-bold text-slate-500">Chọn ngày học:</span>
+          <select id="day-select-4" onchange="setDay(this.value)" class="w-full sm:w-auto sm:min-w-[420px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+        </div>
+
         <!-- Hint buttons -->
         <div class="flex flex-wrap items-center justify-center gap-2">
           <button onclick="gHintSpeak(1.0)" class="px-4 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 active:scale-95 text-white font-semibold text-sm flex items-center gap-2 shadow-sm transition">
@@ -700,7 +705,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b8</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b9</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -1167,6 +1172,7 @@
         sel.value = String(activeDay);
       };
       fill(document.getElementById('day-select'));
+      fill(document.getElementById('day-select-4'));
       fill(document.getElementById('day-select-5'));
 
       const info = dayInfo(activeDay);
@@ -1183,7 +1189,7 @@
       activeDay = /^\d+$/.test(String(day)) ? Number(day) : day;
       saveVocabToStorage();
       applyDayFilter(true);
-      resetOrders();
+      resetDecks();
       p2Index = 0;
       renderDayBar();
       renderTypingCard();
@@ -2020,7 +2026,7 @@
 
     function renderScramble() {
       if (!lexList().length) return;
-      ensureOrder('g');
+      ensureDeck('g');
       const item = lexList()[gIndex];
       gSolved = false;
       gHints = 0;
@@ -2028,7 +2034,7 @@
       gCardId = item.id;
       gLetters = gScramble(item.target);
 
-      document.getElementById('g-progress').textContent = `${dayLabelOf(item)} • Từ ${gPos + 1} / ${lexList().length}` + (lexNote ? ' (nhóm này không có từ phần 2, luyện chung)' : '');
+      document.getElementById('g-progress').textContent = `${dayLabelOf(item)} • Từ ${decks.g.served} / ${lexList().length}` + (lexNote ? ' (nhóm này không có từ phần 2, luyện chung)' : '');
       document.getElementById('g-ipa').classList.add('hidden');
       document.getElementById('g-feedback').classList.add('hidden');
       document.getElementById('g-card').className = 'bg-white border-2 border-slate-200 rounded-3xl p-5 sm:p-8 shadow-sm space-y-6 transition-all duration-300';
@@ -2191,9 +2197,7 @@
     }
 
     function gNext() {
-      const n = lexList().length;
-      gPos += 1;
-      if (gPos >= n) { gOrder = makeOrder(n); gPos = 0; }
+      gIndex = deckDraw('g');
       renderScramble();
     }
 
@@ -2409,12 +2413,12 @@
 
     function renderDictation() {
       if (!lexList().length) return;
-      ensureOrder('d');
+      ensureDeck('d');
       const item = lexList()[dIndex];
       dSolved = false; dHints = 0; dMissed = false;
       dCardId = item.id;
       renderWordStrip('dictation');
-      document.getElementById('d-progress').textContent = `${dayLabelOf(item)} • ${dPos + 1} / ${lexList().length}` + (lexNote ? ' (luyện chung)' : '');
+      document.getElementById('d-progress').textContent = `${dayLabelOf(item)} • ${decks.d.served} / ${lexList().length}` + (lexNote ? ' (luyện chung)' : '');
       document.getElementById('d-slots').innerHTML = '';
       document.getElementById('d-feedback').classList.add('hidden');
       document.getElementById('d-card').className = 'bg-white border-2 border-slate-200 rounded-3xl p-5 sm:p-8 shadow-sm space-y-6 transition-all duration-300';
@@ -2499,9 +2503,7 @@
       speakText(item.target, 0.9);
     }
     function dictNext() {
-      const n = lexList().length;
-      dPos += 1;
-      if (dPos >= n) { dOrder = makeOrder(n); dPos = 0; }
+      dIndex = deckDraw('d');
       renderDictation();
     }
 
@@ -2620,28 +2622,50 @@
     function jumpWord(i) {
       const list = lexList();
       if (i < 0 || i >= list.length) return;
-      dPos = Math.max(0, dOrder.indexOf(i));
+      dIndex = deckDraw('d', i);
       renderDictation();
     }
 
 
-    // Mỗi lượt chơi: các từ của ngày được xáo ngẫu nhiên, hết 15 từ mới xáo lại. Tab 4 và tab 5 có thứ tự riêng.
-    let gOrder = [], gPos = 0, dOrder = [], dPos = 0;
-    function makeOrder(n) {
-      const a = Array.from({ length: n }, (_, i) => i);
-      for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-      return a;
+    // Tab 4 và tab 5: mỗi ngày có "bộ bài" 15 từ. Mỗi lần rút ngẫu nhiên một từ chưa ra; ra đủ 15 từ mới xáo lại
+    // (từ đầu của vòng mới không trùng từ cuối của vòng trước). Hai tab có bộ bài riêng.
+    const decks = {
+      g: { sig: '', remaining: [], served: 0, last: -1, cur: 0 },
+      d: { sig: '', remaining: [], served: 0, last: -1, cur: 0 }
+    };
+    function deckSig() { return `${activeDay}|${lexList().length}`; }
+    function resetDecks() { decks.g.sig = ''; decks.d.sig = ''; }
+    function deckRefill(D, n) {
+      D.remaining = Array.from({ length: n }, (_, i) => i);
+      D.served = 0;
     }
-    function resetOrders() { gOrder = []; dOrder = []; gPos = 0; dPos = 0; }
-    function ensureOrder(which) {
+    function deckDraw(which, specific = null) {
+      const D = decks[which];
       const n = lexList().length;
-      if (which === 'g') {
-        if (gOrder.length !== n) { gOrder = makeOrder(n); gPos = 0; }
-        gIndex = gOrder[gPos] ?? 0;
+      if (!n) return 0;
+      if (D.sig !== deckSig()) { D.sig = deckSig(); deckRefill(D, n); D.last = -1; }
+      let idx;
+      if (specific !== null) {
+        idx = specific;
+        const k = D.remaining.indexOf(idx);
+        if (k !== -1) { D.remaining.splice(k, 1); D.served += 1; }
       } else {
-        if (dOrder.length !== n) { dOrder = makeOrder(n); dPos = 0; }
-        dIndex = dOrder[dPos] ?? 0;
+        if (!D.remaining.length) deckRefill(D, n);
+        let pool = D.remaining;
+        if (pool.length > 1 && pool.includes(D.last)) pool = pool.filter(i => i !== D.last);
+        idx = pool[Math.floor(Math.random() * pool.length)];
+        D.remaining.splice(D.remaining.indexOf(idx), 1);
+        D.served += 1;
       }
+      D.last = idx; D.cur = idx;
+      return idx;
+    }
+    // Đảm bảo thẻ hiện tại hợp lệ; đổi ngày thì rút từ đầu tiên của bộ bài mới
+    function ensureDeck(which) {
+      const D = decks[which];
+      if (D.sig !== deckSig()) deckDraw(which);
+      const idx = D.cur;
+      if (which === 'g') gIndex = idx; else dIndex = idx;
     }
 
     // ---------------------------------------------------------
