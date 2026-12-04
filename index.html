@@ -81,7 +81,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b9';
+    window.__build = '2025-12-b10';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -537,6 +537,11 @@
           <div id="d-strip" class="flex flex-wrap justify-center gap-2"></div>
         </div>
 
+        <label class="flex items-center justify-center gap-2 text-sm font-semibold text-slate-700 select-none">
+          <input type="checkbox" id="d-auto" checked onchange="saveDictAuto()" class="w-5 h-5 rounded text-sky-600 focus:ring-sky-500" />
+          Đúng thì tự chuyển sang từ mới và đọc luôn
+        </label>
+
         <div class="flex flex-wrap items-center justify-center gap-2">
           <button onclick="dictPlay(1.0)" class="px-5 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-white font-bold text-sm flex items-center gap-2 shadow-sm transition"><i class="fa-solid fa-play"></i><span>Nghe</span></button>
           <button onclick="dictPlay(0.65)" class="px-3 py-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold text-sm flex items-center gap-1.5 transition"><i class="fa-solid fa-snail"></i><span>Nghe chậm</span></button>
@@ -705,7 +710,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b9</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b10</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -1239,6 +1244,7 @@
       renderPart2Question();
       renderListen();
       renderScramble();
+      loadDictAuto();
       renderDictation();
       loadSRS();
       updateReviewBadge();
@@ -2397,6 +2403,7 @@
     // ---------------------------------------------------------
     let dIndex = 0;
     let dCardId = null;
+    let dAutoTimer = null;
     let dMode = 'word';
     let dSolved = false;
     let dHints = 0;
@@ -2415,6 +2422,7 @@
       if (!lexList().length) return;
       ensureDeck('d');
       const item = lexList()[dIndex];
+      clearTimeout(dAutoTimer);
       dSolved = false; dHints = 0; dMissed = false;
       dCardId = item.id;
       renderWordStrip('dictation');
@@ -2475,7 +2483,23 @@
         dictFeedback(item, true, '');
         markWord('dictation', item, !dMissed);
         showToast(`Chính xác! +${pts} điểm`, 'success');
-        speakText(item.target, 0.95);
+        const solvedId = item.id;
+        const auto = document.getElementById('d-auto').checked;
+        if (auto) {
+          const fb = document.getElementById('d-feedback');
+          fb.insertAdjacentHTML('beforeend', '<p id="d-auto-note" class="text-xs text-emerald-700 font-semibold"><i class="fa-solid fa-forward mr-1"></i>Đang chuyển sang từ tiếp theo...</p>');
+        }
+        speakText(item.target, 0.95, () => {
+          if (!auto) return;
+          clearTimeout(dAutoTimer);
+          dAutoTimer = setTimeout(() => {
+            const view = document.getElementById('view-dictation');
+            // chỉ tự chuyển khi vẫn đang ở tab 5 và vẫn là từ vừa làm đúng
+            if (view.classList.contains('hidden') || dCardId !== solvedId || !dSolved) return;
+            dictNext();
+            setTimeout(() => dictPlay(1.0), 250);
+          }, 900);
+        });
       } else {
         streak = 0; updateStatsUI();
         if (!dMissed) { srsMiss(item, 'dictation'); dMissed = true; }
@@ -2666,6 +2690,14 @@
       if (D.sig !== deckSig()) deckDraw(which);
       const idx = D.cur;
       if (which === 'g') gIndex = idx; else dIndex = idx;
+    }
+
+
+    function saveDictAuto() {
+      try { localStorage.setItem('toeic_dict_auto', document.getElementById('d-auto').checked ? '1' : '0'); } catch (e) { /* bỏ qua */ }
+    }
+    function loadDictAuto() {
+      try { const v = localStorage.getItem('toeic_dict_auto'); if (v !== null) document.getElementById('d-auto').checked = v === '1'; } catch (e) { /* bỏ qua */ }
     }
 
     // ---------------------------------------------------------
