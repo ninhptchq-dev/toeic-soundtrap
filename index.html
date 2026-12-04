@@ -81,7 +81,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b4';
+    window.__build = '2025-12-b6';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -123,6 +123,9 @@
           <i class="fa-solid fa-star text-emerald-500"></i>
           <span>Điểm: <strong id="stat-score">0</strong></span>
         </div>
+        <button id="btn-test-audio" onclick="testAudio()" class="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition" title="Thử âm thanh">
+          <i class="fa-solid fa-volume-high"></i>
+        </button>
         <button id="btn-voice-settings" onclick="toggleVoicePanel()" class="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition" title="Cài đặt giọng đọc">
           <i class="fa-solid fa-sliders"></i>
         </button>
@@ -688,7 +691,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b4</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b6</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -1272,81 +1275,95 @@
         showToast('Trình duyệt của bạn không hỗ trợ phát âm tự động (Web Speech API).', 'warning');
         return;
       }
-
       const populateVoices = () => {
         const allVoices = window.speechSynthesis.getVoices();
-        // Filter English voices first
         availableVoices = allVoices.filter(v => v.lang.toLowerCase().startsWith('en'));
         if (availableVoices.length === 0) availableVoices = allVoices;
-
         const selectEl = document.getElementById('voice-select');
+        const keep = selectEl.value;
         selectEl.innerHTML = '';
-
+        const auto = document.createElement('option');
+        auto.value = '';
+        auto.textContent = 'Tự động (khuyên dùng)';
+        selectEl.appendChild(auto);
         availableVoices.forEach((voice, idx) => {
           const opt = document.createElement('option');
-          opt.value = idx;
+          opt.value = String(idx);
           opt.textContent = `${voice.name} (${voice.lang})`;
-          // Prefer natural US/UK English voices
-          if (!selectedVoice && /^Daniel/i.test(voice.name)) {
-            selectedVoice = voice;
-            opt.selected = true;
-          }
           selectEl.appendChild(opt);
         });
-
-        if (!selectedVoice) {
-          selectedVoice = availableVoices.find(v => v.lang === 'en-GB') || availableVoices.find(v => v.lang === 'en-US') || availableVoices[0] || null;
-          const idx = availableVoices.indexOf(selectedVoice);
-          if (idx >= 0) selectEl.value = String(idx);
-        }
-
+        selectEl.value = keep && availableVoices[Number(keep)] ? keep : '';
         selectEl.onchange = () => {
-          selectedVoice = availableVoices[parseInt(selectEl.value, 10)] || null;
+          selectedVoice = selectEl.value === '' ? null : (availableVoices[parseInt(selectEl.value, 10)] || null);
           speakText('Right and light', 1.0);
         };
       };
-
       populateVoices();
       window.speechSynthesis.onvoiceschanged = populateVoices;
     }
 
+    let speechToken = 0;
+    let speechStarted = false;
     let currentUtterance = null;   // giữ tham chiếu để iOS không thu hồi sớm (làm mất sự kiện onend)
     function speakText(text, rate = 1.0, onEndCallback = null, pitch = 1.0) {
-      if (!('speechSynthesis' in window)) return;
-      try {
-        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      if (!synth) {
+        showToast('Trình duyệt này không hỗ trợ đọc thành tiếng.', 'warning');
+        if (onEndCallback) onEndCallback();
+        return;
+      }
+      speechToken += 1;
+      const token = speechToken;
+      const waveBadge = document.getElementById('live-audio-badge');
+      const hideBadge = () => { if (waveBadge) { waveBadge.classList.add('hidden'); waveBadge.classList.remove('inline-flex'); } };
+
+      const run = () => {
+        if (token !== speechToken) return;
         const utter = new SpeechSynthesisUtterance(text);
-        currentUtterance = utter;
-        if (selectedVoice) utter.voice = selectedVoice;
-        utter.lang = selectedVoice ? selectedVoice.lang : 'en-US';
+        currentUtterance = utter;            // giữ tham chiếu để iOS không thu hồi sớm
+        if (selectedVoice) { utter.voice = selectedVoice; utter.lang = selectedVoice.lang; }
+        else { utter.lang = 'en-GB'; }       // để hệ thống tự chọn giọng Anh có sẵn
         utter.rate = rate;
         utter.pitch = pitch;
-
-        const waveBadge = document.getElementById('live-audio-badge');
+        utter.volume = 1;
+        let finished = false;
+        let guard = null;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(guard);
+          hideBadge();
+          if (token === speechToken && typeof onEndCallback === 'function') onEndCallback();
+        };
+        // iOS đôi khi không bắn sự kiện onend: có đồng hồ dự phòng để chuỗi hội thoại không bị đứng
+        guard = setTimeout(done, Math.max(2500, (text.length * 110) / Math.max(rate, 0.4) + 1500));
         utter.onstart = () => {
-          if (waveBadge) {
-            waveBadge.classList.remove('hidden');
-            waveBadge.classList.add('inline-flex');
-          }
+          speechStarted = true;
+          if (waveBadge) { waveBadge.classList.remove('hidden'); waveBadge.classList.add('inline-flex'); }
         };
-        utter.onend = () => {
-          if (waveBadge) {
-            waveBadge.classList.add('hidden');
-            waveBadge.classList.remove('inline-flex');
+        utter.onend = done;
+        utter.onerror = (e) => {
+          const code = e && e.error ? e.error : 'unknown';
+          if (code !== 'canceled' && code !== 'interrupted') {
+            showToast(`Không phát được âm thanh (${code}). Kiểm tra âm lượng và công tắc im lặng bên hông máy.`, 'warning');
           }
-          if (typeof onEndCallback === 'function') onEndCallback();
+          done();
         };
-        utter.onerror = () => {
-          if (waveBadge) {
-            waveBadge.classList.add('hidden');
-            waveBadge.classList.remove('inline-flex');
-          }
-        };
+        try {
+          if (synth.paused) synth.resume();
+          synth.speak(utter);
+        } catch (err) {
+          console.error('Speech error:', err);
+          done();
+        }
+      };
 
-        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-        window.speechSynthesis.speak(utter);
-      } catch (e) {
-        console.error('Speech error:', e);
+      // iOS: gọi speak() ngay sau cancel() sẽ bị nuốt mất, nên chờ một nhịp
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        setTimeout(run, 160);
+      } else {
+        run();
       }
     }
 
@@ -1606,7 +1623,7 @@
         speakText(item.target, 1.0);
       } else {
         // Incorrect on manual submit
-        if (!cardMissed) { srsMiss(item); cardMissed = true; }
+        if (!cardMissed) { srsMiss(item, 'typing'); cardMissed = true; }
         streak = 0;
         updateStatsUI();
         cardEl.classList.add('animate-shake');
@@ -1964,6 +1981,7 @@
     // 8c. MODE 4: XẾP CHỮ HỌC TỪ
     // ---------------------------------------------------------
     let gIndex = 0;
+    let gCardId = null;
     let gSolved = false;
     let gHints = 0;
     let gMissed = false;
@@ -1995,6 +2013,7 @@
       gSolved = false;
       gHints = 0;
       gMissed = false;
+      gCardId = item.id;
       gLetters = gScramble(item.target);
 
       document.getElementById('g-progress').textContent = `${dayLabelOf(item)} • Từ ${gIndex + 1} / ${lexList().length}` + (lexNote ? ' (nhóm này không có từ phần 2, luyện chung)' : '');
@@ -2135,7 +2154,7 @@
         showToast(`Chính xác! +${pts} điểm${gHints ? ' (đã dùng gợi ý)' : ''}`, 'success');
         gSpeakAll();
       } else {
-        if (!gMissed) { srsMiss(item); gMissed = true; }
+        if (!gMissed) { srsMiss(item, 'scramble'); gMissed = true; }
         streak = 0;
         updateStatsUI();
         card.classList.add('animate-shake');
@@ -2148,7 +2167,7 @@
       if (gSolved) return;
       const item = lexList()[gIndex];
       gSolved = true;
-      if (!gMissed) { srsMiss(item); gMissed = true; }
+      if (!gMissed) { srsMiss(item, 'scramble'); gMissed = true; }
       streak = 0;
       updateStatsUI();
       const input = document.getElementById('g-input');
@@ -2161,6 +2180,7 @@
 
     function gNext() {
       gIndex = (gIndex + 1) % lexList().length;
+      dIndex = gIndex;               // tab 5 đi cùng từ với tab 4
       renderScramble();
     }
 
@@ -2185,12 +2205,17 @@
       try { localStorage.setItem(SRS_KEY, JSON.stringify(srs)); } catch (e) { /* bỏ qua */ }
       updateReviewBadge();
     }
-    function srsMiss(item) {
+    const SRS_SRC = { typing: 'Tab 1 – Đoán từ & Gõ', scramble: 'Tab 4 – Xếp chữ', dictation: 'Tab 5 – Nghe & Chép', review: 'Tab 6' };
+    function srsMiss(item, src) {
       if (!item || !item.id || !isLexical(item)) return;
       const e = srs[item.id] || { miss: 0 };
       e.box = 1; e.due = Date.now(); e.miss = (e.miss || 0) + 1; e.word = item.target;
+      if (src && src !== 'review') e.src = src;     // giữ nguồn ban đầu khi sai lại ngay trong tab 6
       srs[item.id] = e;
       saveSRS();
+      if (src && src !== 'review') {
+        showToast(`Đã lưu "${item.target}" vào tab 6 – Ôn Từ Sai (từ ${SRS_SRC[src] || src}).`, 'info');
+      }
     }
     function srsHit(id) {
       const e = srs[id];
@@ -2247,7 +2272,7 @@
       document.getElementById('r-sentence').innerHTML = `"${maskSentence(item)}"`;
       document.getElementById('r-sentence-vi').textContent = item.exampleVi ? `(${item.exampleVi})` : '';
       const e = srs[rCurId] || { box: 1, miss: 1 };
-      document.getElementById('r-box').textContent = `Hộp ${e.box}/5 • Đã sai ${e.miss} lần`;
+      document.getElementById('r-box').textContent = `Hộp ${e.box}/5 • Đã sai ${e.miss} lần` + (e.src ? ` • Sai ở ${SRS_SRC[e.src] || e.src}` : '');
       document.getElementById('r-feedback').classList.add('hidden');
       const input = document.getElementById('r-input');
       input.value = ''; input.disabled = false;
@@ -2332,7 +2357,7 @@
         const due = e.due <= Date.now() ? 'đến hạn' : new Date(e.due).toLocaleDateString('vi-VN');
         const row = document.createElement('div');
         row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60 text-sm';
-        row.innerHTML = `<div><span class="font-mono font-bold">${it.target}</span> <span class="text-xs text-slate-500">${it.meaning}</span></div>
+        row.innerHTML = `<div><span class="font-mono font-bold">${it.target}</span> <span class="text-xs text-slate-500">${it.meaning}</span>${e.src ? `<div class="text-[11px] text-slate-400">Sai ở ${SRS_SRC[e.src] || e.src}</div>` : ''}</div>
           <div class="flex items-center gap-2 shrink-0 text-xs"><span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700">Hộp ${e.box}</span><span class="px-2 py-0.5 rounded-md ${e.due <= Date.now() ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600'}">${due}</span>
           <button onclick="removeSRS('${id}')" class="text-slate-400 hover:text-rose-600" title="Gỡ khỏi danh sách"><i class="fa-solid fa-xmark"></i></button></div>`;
         list.appendChild(row);
@@ -2354,6 +2379,7 @@
     // 8e. NGHE & CHÉP (DICTATION)
     // ---------------------------------------------------------
     let dIndex = 0;
+    let dCardId = null;
     let dMode = 'word';
     let dSolved = false;
     let dHints = 0;
@@ -2373,6 +2399,7 @@
       if (dIndex >= lexList().length) dIndex = 0;
       const item = lexList()[dIndex];
       dSolved = false; dHints = 0; dMissed = false;
+      dCardId = item.id;
       document.getElementById('d-progress').textContent = `${dayLabelOf(item)} • ${dIndex + 1} / ${lexList().length}` + (lexNote ? ' (luyện chung)' : '');
       document.getElementById('d-slots').innerHTML = '';
       document.getElementById('d-feedback').classList.add('hidden');
@@ -2432,7 +2459,7 @@
         speakText(item.target, 0.95);
       } else {
         streak = 0; updateStatsUI();
-        if (!dMissed) { srsMiss(item); dMissed = true; }
+        if (!dMissed) { srsMiss(item, 'dictation'); dMissed = true; }
         card.classList.add('animate-shake');
         setTimeout(() => card.classList.remove('animate-shake'), 400);
         showToast('Chưa đúng. Nghe lại (có thể nghe chậm) và thử lần nữa.', 'warning');
@@ -2448,7 +2475,7 @@
       if (dSolved) return;
       const item = lexList()[dIndex];
       dSolved = true; streak = 0; updateStatsUI();
-      if (!dMissed) { srsMiss(item); dMissed = true; }
+      if (!dMissed) { srsMiss(item, 'dictation'); dMissed = true; }
       const input = document.getElementById('d-input');
       input.value = dText(); input.disabled = true;
       dictFeedback(item, false, '');
@@ -2456,6 +2483,7 @@
     }
     function dictNext() {
       dIndex = (dIndex + 1) % lexList().length;
+      gIndex = dIndex;               // tab 4 đi cùng từ với tab 5
       renderDictation();
     }
 
@@ -2480,22 +2508,51 @@
     window.addEventListener('hashchange', applyUrlParams);
 
 
-    // iOS Safari chỉ cho phát âm sau khi người dùng chạm màn hình ít nhất một lần
+    // iOS Safari chỉ cho phát âm sau khi người dùng chạm màn hình, và công tắc im lặng có thể tắt tiếng.
+    // Hàm này "đánh thức" kênh âm thanh ở lần chạm đầu tiên.
+    let silentAudio = null;
+    function primeAudio() {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* bỏ qua */ }
+      try {
+        if (!navigator.audioSession && !silentAudio) {
+          silentAudio = new Audio('data:audio/wav;base64,UklGRsQPAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YaAPAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA');
+          silentAudio.loop = true;
+          silentAudio.setAttribute('playsinline', '');
+        }
+        if (silentAudio && silentAudio.paused) silentAudio.play().catch(() => {});
+      } catch (e) { /* bỏ qua */ }
+      try {
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance('a');
+          u.volume = 0;
+          window.speechSynthesis.speak(u);
+        }
+      } catch (e) { /* bỏ qua */ }
+    }
     (function unlockSpeech() {
       const unlock = () => {
-        try {
-          if ('speechSynthesis' in window) {
-            const u = new SpeechSynthesisUtterance(' ');
-            u.volume = 0;
-            window.speechSynthesis.speak(u);
-          }
-        } catch (e) { /* bỏ qua */ }
+        primeAudio();
         window.removeEventListener('touchend', unlock, true);
         window.removeEventListener('click', unlock, true);
       };
       window.addEventListener('touchend', unlock, true);
       window.addEventListener('click', unlock, true);
     })();
+
+    // Nút loa trên đầu trang: thử âm thanh và báo kết quả
+    function testAudio() {
+      primeAudio();
+      speechStarted = false;
+      const voices = ('speechSynthesis' in window) ? window.speechSynthesis.getVoices().length : 0;
+      speakText('Audio test. One, two, three.', 0.9);
+      setTimeout(() => {
+        if (speechStarted) {
+          showToast(`Có tiếng phát ra (${voices} giọng đọc). Nếu bạn không nghe thấy, hãy tăng âm lượng hoặc tắt chế độ im lặng.`, 'success');
+        } else {
+          showToast('Máy chưa phát tiếng. Hãy tăng âm lượng, tắt công tắc im lặng bên hông máy, rồi thử lại. Nếu vẫn không có tiếng, mở Cài đặt, Trợ năng, Nội dung được đọc, Giọng nói.', 'warning');
+        }
+      }, 2500);
+    }
 
 
     // Trên điện thoại không tự bật bàn phím khi chuyển thẻ (tránh bàn phím che màn hình)
@@ -2509,6 +2566,20 @@
     // Chạy offline sau lần mở đầu tiên khi trang được đưa lên web (https). Mở bằng file:// thì bỏ qua.
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+    }
+
+
+    // Tab 4 (Xếp chữ) và tab 5 (Nghe & Chép) luôn dừng ở cùng một từ trong cùng một bộ từ của ngày
+    function syncWordTabs(entering) {
+      const list = lexList();
+      if (!list.length) return;
+      if (entering === 'dictation') {
+        dIndex = gIndex;
+        if (!list[dIndex] || dCardId !== list[dIndex].id) renderDictation();
+      } else {
+        gIndex = dIndex;
+        if (!list[gIndex] || gCardId !== list[gIndex].id) renderScramble();
+      }
     }
 
     // ---------------------------------------------------------
@@ -2641,6 +2712,7 @@
       }
       const activeTabBtn = document.getElementById(`tab-${tabName}`);
       if (activeTabBtn && activeTabBtn.scrollIntoView) activeTabBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+      if (tabName === 'dictation' || tabName === 'scramble') syncWordTabs(tabName);
       if (tabName === 'review') buildReview();
       if (tabName === 'dictation') softFocus(document.getElementById('d-input'));
     }
