@@ -81,7 +81,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b7';
+    window.__build = '2025-12-b8';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -460,12 +460,6 @@
           <span id="g-progress" class="text-sm font-bold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-xl">Từ 1 / 1</span>
         </div>
 
-        <!-- Word strip -->
-        <div class="space-y-1.5">
-          <p class="text-xs font-bold text-slate-400 uppercase tracking-wide text-center">Các từ của ngày (bấm số để chọn từ)</p>
-          <div id="g-strip" class="flex flex-wrap justify-center gap-2"></div>
-        </div>
-
         <!-- Hint buttons -->
         <div class="flex flex-wrap items-center justify-center gap-2">
           <button onclick="gHintSpeak(1.0)" class="px-4 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 active:scale-95 text-white font-semibold text-sm flex items-center gap-2 shadow-sm transition">
@@ -529,8 +523,12 @@
           </div>
         </div>
 
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <span class="text-xs font-bold text-slate-500">Chọn ngày học:</span>
+          <select id="day-select-5" onchange="setDay(this.value)" class="w-full sm:w-auto sm:min-w-[420px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+        </div>
         <div class="space-y-1.5">
-          <p class="text-xs font-bold text-slate-400 uppercase tracking-wide text-center">Các từ của ngày (bấm số để chọn từ, chữ hiện sau khi bạn trả lời)</p>
+          <p class="text-xs font-bold text-slate-400 uppercase tracking-wide text-center">15 từ của ngày (bấm số để chọn từ, chữ hiện sau khi bạn trả lời)</p>
           <div id="d-strip" class="flex flex-wrap justify-center gap-2"></div>
         </div>
 
@@ -702,7 +700,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b7</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b8</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -1137,37 +1135,39 @@
     }
 
     function renderDayBar() {
-      const sel = document.getElementById('day-select');
-      if (!sel) return;
       const countV = key => allVocab.filter(w => dayMatch(w, key)).length;
       const countQ = key => PART2_QUESTIONS.filter(q => dayMatch(q, key)).length;
       const countL = key => PART34_QUESTIONS.filter(q => dayMatch(q, key)).length;
-      sel.innerHTML = '';
-      const add = (parent, value, text) => {
-        const o = document.createElement('option');
-        o.value = String(value);
-        o.textContent = text;
-        o.selected = String(value) === String(activeDay);
-        parent.appendChild(o);
-      };
-      add(sel, 'all', `Tất cả (${allVocab.length} từ)`);
-      for (let w = 1; w <= 13; w++) {
-        const g = document.createElement('optgroup');
-        g.label = w <= 12 ? `Tuần ${w} (ngày ${(w - 1) * 7 + 1}–${w * 7})` : 'Tuần 13 – nước rút (ngày 85–90)';
-        for (let d = (w - 1) * 7 + 1; d <= Math.min(w * 7, 90); d++) {
-          const info = dayInfo(d);
-          const q = countQ(d);
-          const title = d % 7 === 0 ? 'Chủ nhật – ôn tuần' : (DAY_TITLES[d] || '').split('–')[0].trim();
-          add(g, d, `Ngày ${d} – ${title} (${countV(d)} từ${q ? ', ' + q + ' câu P2' : ''}${countL(d) ? ', ' + countL(d) + ' câu P3/4' : ''})`);
+      const fill = (sel) => {
+        if (!sel) return;
+        sel.innerHTML = '';
+        const add = (parent, value, text) => {
+          const o = document.createElement('option');
+          o.value = String(value);
+          o.textContent = text;
+          o.selected = String(value) === String(activeDay);
+          parent.appendChild(o);
+        };
+        add(sel, 'all', `Tất cả (${allVocab.length} từ)`);
+        for (let w = 1; w <= 13; w++) {
+          const g = document.createElement('optgroup');
+          g.label = w <= 12 ? `Tuần ${w} (ngày ${(w - 1) * 7 + 1}–${w * 7})` : 'Tuần 13 – nước rút (ngày 85–90)';
+          for (let d = (w - 1) * 7 + 1; d <= Math.min(w * 7, 90); d++) {
+            const q = countQ(d);
+            const title = d % 7 === 0 ? 'Chủ nhật – ôn tuần' : (DAY_TITLES[d] || '').split('–')[0].trim();
+            add(g, d, `Ngày ${d} – ${title} (${countV(d)} từ${q ? ', ' + q + ' câu P2' : ''}${countL(d) ? ', ' + countL(d) + ' câu P3/4' : ''})`);
+          }
+          sel.appendChild(g);
         }
-        sel.appendChild(g);
-      }
-      const g2 = document.createElement('optgroup');
-      g2.label = 'Khác';
-      add(g2, 'extra', `Mở rộng /l/-/r/ (${countV('extra')} từ)`);
-      if (customVocab.length) add(g2, 'custom', `Của bạn (${customVocab.length} từ)`);
-      sel.appendChild(g2);
-      sel.value = String(activeDay);
+        const g2 = document.createElement('optgroup');
+        g2.label = 'Khác';
+        add(g2, 'extra', `Mở rộng /l/-/r/ (${countV('extra')} từ)`);
+        if (customVocab.length) add(g2, 'custom', `Của bạn (${customVocab.length} từ)`);
+        sel.appendChild(g2);
+        sel.value = String(activeDay);
+      };
+      fill(document.getElementById('day-select'));
+      fill(document.getElementById('day-select-5'));
 
       const info = dayInfo(activeDay);
       document.getElementById('day-desc').innerHTML = `<strong>${info.label}:</strong> ${info.title}. ${info.tip}`;
@@ -1183,6 +1183,7 @@
       activeDay = /^\d+$/.test(String(day)) ? Number(day) : day;
       saveVocabToStorage();
       applyDayFilter(true);
+      resetOrders();
       p2Index = 0;
       renderDayBar();
       renderTypingCard();
@@ -2019,16 +2020,15 @@
 
     function renderScramble() {
       if (!lexList().length) return;
-      if (gIndex >= lexList().length) gIndex = 0;
+      ensureOrder('g');
       const item = lexList()[gIndex];
       gSolved = false;
       gHints = 0;
       gMissed = false;
       gCardId = item.id;
-      renderWordStrip('scramble');
       gLetters = gScramble(item.target);
 
-      document.getElementById('g-progress').textContent = `${dayLabelOf(item)} • Từ ${gIndex + 1} / ${lexList().length}` + (lexNote ? ' (nhóm này không có từ phần 2, luyện chung)' : '');
+      document.getElementById('g-progress').textContent = `${dayLabelOf(item)} • Từ ${gPos + 1} / ${lexList().length}` + (lexNote ? ' (nhóm này không có từ phần 2, luyện chung)' : '');
       document.getElementById('g-ipa').classList.add('hidden');
       document.getElementById('g-feedback').classList.add('hidden');
       document.getElementById('g-card').className = 'bg-white border-2 border-slate-200 rounded-3xl p-5 sm:p-8 shadow-sm space-y-6 transition-all duration-300';
@@ -2163,12 +2163,10 @@
         updateStatsUI();
         gSync();
         gShowResult(item, true);
-        markWord('scramble', item, !gMissed);
         showToast(`Chính xác! +${pts} điểm${gHints ? ' (đã dùng gợi ý)' : ''}`, 'success');
         gSpeakAll();
       } else {
         if (!gMissed) { srsMiss(item, 'scramble'); gMissed = true; }
-        markWord('scramble', item, false);
         streak = 0;
         updateStatsUI();
         card.classList.add('animate-shake');
@@ -2182,7 +2180,6 @@
       const item = lexList()[gIndex];
       gSolved = true;
       if (!gMissed) { srsMiss(item, 'scramble'); gMissed = true; }
-        markWord('scramble', item, false);
       streak = 0;
       updateStatsUI();
       const input = document.getElementById('g-input');
@@ -2194,8 +2191,9 @@
     }
 
     function gNext() {
-      gIndex = (gIndex + 1) % lexList().length;
-      dIndex = gIndex;               // tab 5 đi cùng từ với tab 4
+      const n = lexList().length;
+      gPos += 1;
+      if (gPos >= n) { gOrder = makeOrder(n); gPos = 0; }
       renderScramble();
     }
 
@@ -2411,12 +2409,12 @@
 
     function renderDictation() {
       if (!lexList().length) return;
-      if (dIndex >= lexList().length) dIndex = 0;
+      ensureOrder('d');
       const item = lexList()[dIndex];
       dSolved = false; dHints = 0; dMissed = false;
       dCardId = item.id;
       renderWordStrip('dictation');
-      document.getElementById('d-progress').textContent = `${dayLabelOf(item)} • ${dIndex + 1} / ${lexList().length}` + (lexNote ? ' (luyện chung)' : '');
+      document.getElementById('d-progress').textContent = `${dayLabelOf(item)} • ${dPos + 1} / ${lexList().length}` + (lexNote ? ' (luyện chung)' : '');
       document.getElementById('d-slots').innerHTML = '';
       document.getElementById('d-feedback').classList.add('hidden');
       document.getElementById('d-card').className = 'bg-white border-2 border-slate-200 rounded-3xl p-5 sm:p-8 shadow-sm space-y-6 transition-all duration-300';
@@ -2501,8 +2499,9 @@
       speakText(item.target, 0.9);
     }
     function dictNext() {
-      dIndex = (dIndex + 1) % lexList().length;
-      gIndex = dIndex;               // tab 4 đi cùng từ với tab 5
+      const n = lexList().length;
+      dPos += 1;
+      if (dPos >= n) { dOrder = makeOrder(n); dPos = 0; }
       renderDictation();
     }
 
@@ -2588,18 +2587,6 @@
     }
 
 
-    // Tab 4 (Xếp chữ) và tab 5 (Nghe & Chép) luôn dừng ở cùng một từ trong cùng một bộ từ của ngày
-    function syncWordTabs(entering) {
-      const list = lexList();
-      if (!list.length) return;
-      if (entering === 'dictation') {
-        dIndex = gIndex;
-        if (!list[dIndex] || dCardId !== list[dIndex].id) renderDictation();
-      } else {
-        gIndex = dIndex;
-        if (!list[gIndex] || gCardId !== list[gIndex].id) renderScramble();
-      }
-    }
 
 
     // Dải số từ của ngày ở tab 4 và tab 5: bấm để chọn từ, xanh = đúng ngay, đỏ = đã sai hoặc xem đáp án
@@ -2633,9 +2620,28 @@
     function jumpWord(i) {
       const list = lexList();
       if (i < 0 || i >= list.length) return;
-      gIndex = i; dIndex = i;
-      if (!document.getElementById('view-scramble').classList.contains('hidden')) renderScramble();
-      else renderDictation();
+      dPos = Math.max(0, dOrder.indexOf(i));
+      renderDictation();
+    }
+
+
+    // Mỗi lượt chơi: các từ của ngày được xáo ngẫu nhiên, hết 15 từ mới xáo lại. Tab 4 và tab 5 có thứ tự riêng.
+    let gOrder = [], gPos = 0, dOrder = [], dPos = 0;
+    function makeOrder(n) {
+      const a = Array.from({ length: n }, (_, i) => i);
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      return a;
+    }
+    function resetOrders() { gOrder = []; dOrder = []; gPos = 0; dPos = 0; }
+    function ensureOrder(which) {
+      const n = lexList().length;
+      if (which === 'g') {
+        if (gOrder.length !== n) { gOrder = makeOrder(n); gPos = 0; }
+        gIndex = gOrder[gPos] ?? 0;
+      } else {
+        if (dOrder.length !== n) { dOrder = makeOrder(n); dPos = 0; }
+        dIndex = dOrder[dPos] ?? 0;
+      }
     }
 
     // ---------------------------------------------------------
@@ -2768,7 +2774,6 @@
       }
       const activeTabBtn = document.getElementById(`tab-${tabName}`);
       if (activeTabBtn && activeTabBtn.scrollIntoView) activeTabBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-      if (tabName === 'dictation' || tabName === 'scramble') syncWordTabs(tabName);
       document.getElementById('day-bar').classList.toggle('hidden', tabName === 'review');
       if (tabName === 'review') buildReview();
       if (tabName === 'dictation') softFocus(document.getElementById('d-input'));
