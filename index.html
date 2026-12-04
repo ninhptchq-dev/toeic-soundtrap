@@ -81,7 +81,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b10';
+    window.__build = '2025-12-b11';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -465,6 +465,11 @@
           <select id="day-select-4" onchange="setDay(this.value)" class="w-full sm:w-auto sm:min-w-[420px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
         </div>
 
+        <label class="flex items-center justify-center gap-2 text-sm font-semibold text-slate-700 select-none">
+          <input type="checkbox" id="g-auto" checked onchange="saveAutoOpt('g')" class="w-5 h-5 rounded text-fuchsia-600 focus:ring-fuchsia-500" />
+          Đúng thì tự chuyển sang từ mới
+        </label>
+
         <!-- Hint buttons -->
         <div class="flex flex-wrap items-center justify-center gap-2">
           <button onclick="gHintSpeak(1.0)" class="px-4 py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 active:scale-95 text-white font-semibold text-sm flex items-center gap-2 shadow-sm transition">
@@ -710,7 +715,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b10</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b11</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -2006,6 +2011,7 @@
     // ---------------------------------------------------------
     let gIndex = 0;
     let gCardId = null;
+    let gAutoTimer = null;
     let gSolved = false;
     let gHints = 0;
     let gMissed = false;
@@ -2034,6 +2040,7 @@
       if (!lexList().length) return;
       ensureDeck('g');
       const item = lexList()[gIndex];
+      clearTimeout(gAutoTimer);
       gSolved = false;
       gHints = 0;
       gMissed = false;
@@ -2176,7 +2183,22 @@
         gSync();
         gShowResult(item, true);
         showToast(`Chính xác! +${pts} điểm${gHints ? ' (đã dùng gợi ý)' : ''}`, 'success');
-        gSpeakAll();
+        const auto = document.getElementById('g-auto').checked;
+        if (!auto) {
+          gSpeakAll();
+        } else {
+          const solvedId = item.id;
+          document.getElementById('g-feedback').insertAdjacentHTML('beforeend', '<p id="g-auto-note" class="text-xs text-emerald-700 font-semibold"><i class="fa-solid fa-forward mr-1"></i>Đang chuyển sang từ tiếp theo...</p>');
+          speakText(item.target, 0.95, () => {
+            clearTimeout(gAutoTimer);
+            gAutoTimer = setTimeout(() => {
+              const view = document.getElementById('view-scramble');
+              // chỉ tự chuyển khi vẫn đang ở tab 4 và vẫn là từ vừa làm đúng
+              if (view.classList.contains('hidden') || gCardId !== solvedId || !gSolved) return;
+              gNext();
+            }, 1000);
+          });
+        }
       } else {
         if (!gMissed) { srsMiss(item, 'scramble'); gMissed = true; }
         streak = 0;
@@ -2693,11 +2715,16 @@
     }
 
 
-    function saveDictAuto() {
-      try { localStorage.setItem('toeic_dict_auto', document.getElementById('d-auto').checked ? '1' : '0'); } catch (e) { /* bỏ qua */ }
+    const AUTO_KEYS = { d: ['d-auto', 'toeic_dict_auto'], g: ['g-auto', 'toeic_scramble_auto'] };
+    function saveAutoOpt(k) {
+      const [id, key] = AUTO_KEYS[k];
+      try { localStorage.setItem(key, document.getElementById(id).checked ? '1' : '0'); } catch (e) { /* bỏ qua */ }
     }
+    function saveDictAuto() { saveAutoOpt('d'); }
     function loadDictAuto() {
-      try { const v = localStorage.getItem('toeic_dict_auto'); if (v !== null) document.getElementById('d-auto').checked = v === '1'; } catch (e) { /* bỏ qua */ }
+      Object.values(AUTO_KEYS).forEach(([id, key]) => {
+        try { const v = localStorage.getItem(key); if (v !== null) document.getElementById(id).checked = v === '1'; } catch (e) { /* bỏ qua */ }
+      });
     }
 
     // ---------------------------------------------------------
