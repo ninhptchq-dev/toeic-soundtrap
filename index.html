@@ -101,7 +101,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b16';
+    window.__build = '2025-12-b17';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -887,7 +887,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b16</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b17</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -1651,6 +1651,8 @@
     // 7. MODE 1: TYPING GAME & "NEAR-MISS -> AUTO PRONOUNCE"
     // ---------------------------------------------------------
     function renderTypingCard() {
+      if (!vocabList.length) return;
+      ensureDeck('t');
       const item = vocabList[currentIndex];
       if (!item) return;
 
@@ -1662,7 +1664,7 @@
       const hb = document.getElementById('typing-hint-box'); if (hb) { hb.classList.add('hidden'); hb.innerHTML = ''; }
       lastNearMissValue = '';
 
-      document.getElementById('typing-progress-label').textContent = `${dayLabelOf(item)} • Từ ${currentIndex + 1} / ${vocabList.length}`;
+      document.getElementById('typing-progress-label').textContent = `${dayLabelOf(item)} • Vòng ${decks.t.round} • Từ ${decks.t.served} / ${vocabList.length}`;
       document.getElementById('clue-meaning').textContent = item.meaning;
       document.getElementById('clue-ipa').textContent = item.ipa || '';
 
@@ -1929,7 +1931,7 @@
     }
 
     function nextTypingCard() {
-      currentIndex = (currentIndex + 1) % vocabList.length;
+      currentIndex = deckDraw('t');
       renderTypingCard();
     }
 
@@ -3013,10 +3015,12 @@
     // (từ đầu của vòng mới không trùng từ cuối của vòng trước). Hai tab có bộ bài riêng.
     const decks = {
       g: { sig: '', remaining: [], served: 0, last: -1, cur: 0, done: new Set(), round: 1 },
-      d: { sig: '', remaining: [], served: 0, last: -1, cur: 0, done: new Set(), round: 1 }
+      d: { sig: '', remaining: [], served: 0, last: -1, cur: 0, done: new Set(), round: 1 },
+      t: { sig: '', remaining: [], served: 0, last: -1, cur: 0, done: new Set(), round: 1 }   // tab 1: dùng cả từ cặp âm (25 từ ở ngày 1–6)
     };
-    function deckSig() { return `${activeDay}|${lexList().length}`; }
-    function resetDecks() { decks.g.sig = ''; decks.d.sig = ''; }
+    function deckLen(which) { return which === 't' ? vocabList.length : lexList().length; }
+    function deckSig(which) { return `${activeDay}|${deckLen(which)}|${which === 't' ? (vocabList[0] || {}).id : ''}`; }
+    function resetDecks() { decks.g.sig = ''; decks.d.sig = ''; decks.t.sig = ''; }
     function deckRefill(D, n, newRound = true) {
       D.remaining = Array.from({ length: n }, (_, i) => i);
       D.served = 0;
@@ -3028,7 +3032,7 @@
       const D = decks[which];
       D.done.add(D.cur);
       renderCycle(which);
-      if (D.done.size >= lexList().length && typeof activeDay === 'number') markLearned(activeDay, which === 'g' ? 'tab4' : 'tab5');
+      if (which !== 't' && D.done.size >= lexList().length && typeof activeDay === 'number') markLearned(activeDay, which === 'g' ? 'tab4' : 'tab5');
     }
     function renderCycle(which) {
       const D = decks[which];
@@ -3042,9 +3046,9 @@
     }
     function deckDraw(which, specific = null) {
       const D = decks[which];
-      const n = lexList().length;
+      const n = deckLen(which);
       if (!n) return 0;
-      if (D.sig !== deckSig()) { D.sig = deckSig(); deckRefill(D, n, false); D.last = -1; }
+      if (D.sig !== deckSig(which)) { D.sig = deckSig(which); deckRefill(D, n, false); D.last = -1; }
       let idx;
       if (specific !== null) {
         idx = specific;
@@ -3064,9 +3068,9 @@
     // Đảm bảo thẻ hiện tại hợp lệ; đổi ngày thì rút từ đầu tiên của bộ bài mới
     function ensureDeck(which) {
       const D = decks[which];
-      if (D.sig !== deckSig()) deckDraw(which);
+      if (D.sig !== deckSig(which)) deckDraw(which);
       const idx = D.cur;
-      if (which === 'g') gIndex = idx; else dIndex = idx;
+      if (which === 'g') gIndex = idx; else if (which === 'd') dIndex = idx; else currentIndex = idx;
       renderCycle(which);
     }
 
@@ -3762,6 +3766,7 @@
       saveVocabToStorage();
       applyDayFilter(true);
       currentIndex = Math.max(0, vocabList.findIndex(w => w.id === item.id));
+      currentIndex = deckDraw('t', currentIndex);
       renderDayBar();
       renderTypingCard();
       switchTab('typing');
