@@ -101,7 +101,7 @@
   </noscript>
   <div id="js-banner" style="display:none;background:#b91c1c;color:#fff;padding:12px 16px;font:600 14px/1.45 -apple-system,sans-serif"></div>
   <script>
-    window.__build = '2025-12-b15';
+    window.__build = '2025-12-b16';
     // Bộ chẩn đoán: hiện lỗi JavaScript ngay trên màn hình để dễ chụp gửi lại
     (function () {
       var box = function () { return document.getElementById('js-banner'); };
@@ -338,6 +338,11 @@
               <div id="similarity-bar" class="h-full bg-slate-300 transition-all duration-300 rounded-full" style="width: 0%"></div>
             </div>
           </div>
+
+          <label class="flex items-center justify-center gap-2 text-sm font-semibold text-slate-700 select-none pt-1">
+            <input type="checkbox" id="t-auto" checked onchange="saveAutoOpt('t')" class="w-5 h-5 rounded text-indigo-600 focus:ring-indigo-500" />
+            Đúng thì đọc từ, đọc cả câu rồi tự chuyển từ mới
+          </label>
 
           <!-- Hint Buttons -->
           <div class="grid grid-cols-3 gap-2 pt-1">
@@ -882,7 +887,7 @@
 
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 text-center text-xs text-slate-500">
-    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b15</span></div>
+    <div class="text-[11px] text-slate-400 mb-1">Bản <span id="build-id">2025-12-b16</span></div>
     Mẹo luyện tập: Hãy đọc to theo ngay sau khi hệ thống phát âm để rèn phản xạ cơ lưỡi giữa <strong class="text-slate-700">/l/</strong> và <strong class="text-slate-700">/r/</strong>.
   </footer>
 
@@ -1405,6 +1410,7 @@
     let lastNearMissValue = '';
     let cardMissed = false;
     let typingHints = 0;
+    let tAutoTimer = null;
     let typingHintLevel = 0;
 
     // Part 2 state
@@ -1648,6 +1654,7 @@
       const item = vocabList[currentIndex];
       if (!item) return;
 
+      clearTimeout(tAutoTimer);
       cardSolved = false;
       cardMissed = false;
       typingHints = 0;
@@ -1834,7 +1841,23 @@
         updateSimilarityUI(100, '🎉 Chính xác tuyệt đối!', 'success');
         renderLetterSlots(target, target);
         showFeedbackBox('success', item, typed);
-        speakText(item.target, 1.0);
+        const auto = document.getElementById('t-auto').checked;
+        const solvedId = item.id;
+        if (auto) document.getElementById('typing-feedback').insertAdjacentHTML('beforeend', '<p class="text-xs text-emerald-700 font-semibold"><i class="fa-solid fa-forward mr-1"></i>Đang đọc câu, sau đó chuyển sang từ tiếp theo...</p>');
+        // đọc từ -> đọc cả câu hoàn chỉnh -> chờ 1 giây -> từ mới
+        speakText(item.target, 1.0, () => {
+          if (!auto) return;
+          setTimeout(() => {
+            speakText(item.example, 0.95, () => {
+              clearTimeout(tAutoTimer);
+              tAutoTimer = setTimeout(() => {
+                const view = document.getElementById('view-typing');
+                if (view.classList.contains('hidden') || !cardSolved || vocabList[currentIndex]?.id !== solvedId) return;
+                nextTypingCard();
+              }, 1000);
+            });
+          }, 350);
+        });
       } else {
         // Incorrect on manual submit
         if (!cardMissed) { srsMiss(item, 'typing'); cardMissed = true; }
@@ -3048,7 +3071,7 @@
     }
 
 
-    const AUTO_KEYS = { d: ['d-auto', 'toeic_dict_auto'], g: ['g-auto', 'toeic_scramble_auto'] };
+    const AUTO_KEYS = { d: ['d-auto', 'toeic_dict_auto'], g: ['g-auto', 'toeic_scramble_auto'], t: ['t-auto', 'toeic_typing_auto'] };
     function saveAutoOpt(k) {
       const [id, key] = AUTO_KEYS[k];
       try { localStorage.setItem(key, document.getElementById(id).checked ? '1' : '0'); } catch (e) { /* bỏ qua */ }
